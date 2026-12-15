@@ -696,7 +696,14 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def other_host(self):
+        # DNS rebinding: a page on another name that resolves to 127.0.0.1 is same-origin to its own reads, which carry
+        # no Origin header; only the Host header gives it away
+        return (self.headers.get("Host") or "").rsplit(":", 1)[0].lower() not in ("127.0.0.1", "localhost")
+
     def do_GET(self):
+        if self.other_host():
+            return self.reply(403)
         if self.path == "/":
             self.reply(200, PAGE.encode(), "text/html; charset=utf-8")
         elif self.path == "/api/todos":
@@ -722,7 +729,7 @@ class H(BaseHTTPRequestHandler):
             self.reply(404)
 
     def do_POST(self):
-        if self.headers.get("Origin") not in (None, ORIGIN):  # block other websites
+        if self.headers.get("Origin") not in (None, ORIGIN) or self.other_host():  # block other websites
             return self.reply(403)
         u = urlparse(self.path)
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))

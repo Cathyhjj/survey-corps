@@ -270,3 +270,20 @@ app.set_settings({"hub_token": ""})
 assert app.get_settings()["hub_token_set"] is False and run() == [] and app.hub_status()["state"] == "off"
 hub.shutdown(); hub2.shutdown(); other.shutdown()
 print("ok")
+
+# DNS rebinding: a page on another name that resolves to 127.0.0.1 is refused, reads included
+import http.client
+srv = app.ThreadingHTTPServer(("127.0.0.1", 0), app.H)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+def status(method, host, path):
+    c = http.client.HTTPConnection("127.0.0.1", srv.server_port)
+    c.request(method, path, body=b"{}" if method == "POST" else None, headers={"Host": host})
+    return c.getresponse().status
+local = f"127.0.0.1:{srv.server_port}"
+assert status("GET", local, "/api/todos") == 200 and status("GET", f"localhost:{srv.server_port}", "/api/todos") == 200
+assert status("GET", f"rebind.example:{srv.server_port}", "/api/todos") == 403
+assert status("GET", f"rebind.example:{srv.server_port}", "/api/settings") == 403
+assert status("POST", local, "/api/todo/nosuchtask/update") == 404
+assert status("POST", f"rebind.example:{srv.server_port}", "/api/todo/nosuchtask/update") == 403
+srv.shutdown()
+print("ok")
